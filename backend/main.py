@@ -237,7 +237,7 @@ def parse_arrivals(feed_list, station_id: str, now: Optional[float] = None,
                 out.append({
                     "line": tu.trip.route_id,
                     "direction": direction,
-                    "minutes": max(0, int((t - now) // 60)),
+                                        "minutes": max(0, (int(t) - int(now)) // 60),
                     "arrival_time": int(t),
                 })
     out.sort(key=lambda a: a["arrival_time"])
