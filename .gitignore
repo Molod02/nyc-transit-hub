@@ -1,2 +1,7 @@
-/backend/data
-/backend/__pycache__
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+.DS_Store
+backend/data/gtfs/
+backend/data/*.zip
