@@ -17,11 +17,16 @@ from pathlib import Path
 
 from routing import Index, load_or_build_index
 
-STATIONS = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"]
+STATIONS = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf",
+            "Pa", "Pb", "Qa", "Qb"]
 LINES = {
     "X": ["Alpha", "Bravo", "Charlie"],
     "Y": ["Charlie", "Delta", "Echo"],
     "Z": ["Echo", "Foxtrot", "Golf"],
+    # P and Q never share a station id; they connect only by a walking
+    # transfer between Pb and Qa (like Times Sq on the 1/2/3 and N/Q/R/W).
+    "P": ["Pa", "Pb"],
+    "Q": ["Qa", "Qb"],
 }
 
 
@@ -50,6 +55,8 @@ def make_gtfs(folder: Path):
         times.append(["YX-trip", s + "N", i])
     write_csv(folder / "trips.txt", ["route_id", "trip_id"], trips)
     write_csv(folder / "stop_times.txt", ["trip_id", "stop_id", "stop_sequence"], times)
+    write_csv(folder / "transfers.txt", ["from_stop_id", "to_stop_id", "transfer_type"],
+              [["Pb", "Qa", 2], ["Qa", "Pb", 2]])
 
 
 class RoutingTests(unittest.TestCase):
@@ -84,6 +91,30 @@ class RoutingTests(unittest.TestCase):
         opts = self.index.plan("Alpha", "Golf")
         self.assertEqual(opts[0]["transfers"], 2)
         self.assertEqual([l["line"] for l in opts[0]["legs"]], ["X", "Y", "Z"])
+
+    def test_walking_transfer_between_different_station_ids(self):
+        opts = self.index.plan("Pa", "Qb")
+        self.assertEqual(opts[0]["transfers"], 1)
+        legs = opts[0]["legs"]
+        self.assertEqual([l["line"] for l in legs], ["P", "Q"])
+        self.assertEqual(legs[0]["to"]["id"], "Pb")
+        self.assertEqual(legs[1]["from"]["id"], "Qa")
+
+    def test_without_transfers_file_stations_stay_separate(self):
+        (self.dir / "transfers.txt").unlink()
+        index = Index.from_gtfs(self.dir)
+        self.assertEqual(index.plan("Pa", "Qb"), [])
+
+    def test_origin_complex_lines_count_as_starting_lines(self):
+        # Starting at Qa also lets you board P (same complex as Pb).
+        opts = self.index.plan("Qa", "Pa")
+        self.assertEqual(opts[0]["legs"][0]["line"], "P")
+
+    def test_old_cache_is_rebuilt(self):
+        cache = self.dir / "index.json"
+        cache.write_text('{"stations": {}, "line_stations": {}}')  # no version
+        index = load_or_build_index(self.dir, cache)
+        self.assertEqual(set(index.stations), set(STATIONS))
 
     def test_too_many_transfers_returns_nothing(self):
         self.assertEqual(self.index.plan("Alpha", "Golf", max_transfers=1), [])

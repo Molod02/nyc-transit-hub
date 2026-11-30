@@ -9,6 +9,8 @@ JSON to the frontend:
     GET /arrivals/{station_id} -> next trains at a station (live trip updates)
     GET /stations?q=...        -> search stations by name (needs static GTFS)
     GET /route?origin=...&destination=... -> lines connecting two stations
+    GET /map                   -> every station with coordinates, for the map
+    GET /outages?station=&line=&elevators_only= -> elevators/escalators out of service
     GET /health   -> {"ok": true}
 
 Config (environment variables):
@@ -16,6 +18,8 @@ Config (environment variables):
     MTA_API_KEY   optional; sent as the x-api-key header if set
     CACHE_TTL     seconds to reuse a parsed feed before re-fetching (default 30)
     ALERTS_FEED   feed path for service alerts (default camsys%2Fsubway-alerts)
+    OUTAGES_FEED  feed path for elevator/escalator outages (default nyct%2Fnyct_ene.json)
+    INDEX_PATH    where the route index is saved (default backend/data/index.json)
 """
 
 import os
@@ -29,12 +33,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from google.transit import gtfs_realtime_pb2
 
+import outages as outages_lib
 from routing import Index, load_or_build_index
 
 BASE_URL = "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/"
 API_KEY = os.getenv("MTA_API_KEY")
 CACHE_TTL = int(os.getenv("CACHE_TTL", "30"))
 ALERTS_FEED = os.getenv("ALERTS_FEED", "camsys%2Fsubway-alerts")
+OUTAGES_FEED = os.getenv("OUTAGES_FEED", "nyct%2Fnyct_ene.json")
 
 # Subway real-time feeds, grouped the way the MTA publishes them.
 SUBWAY_FEEDS: Dict[str, str] = {
@@ -64,6 +70,14 @@ def fetch_feed(path: str) -> "gtfs_realtime_pb2.FeedMessage":
     feed = gtfs_realtime_pb2.FeedMessage()
     feed.ParseFromString(resp.content)
     return feed
+
+
+def fetch_json(path: str):
+    """Download one of the MTA's JSON feeds (used for elevator outages)."""
+    headers = {"x-api-key": API_KEY} if API_KEY else {}
+    resp = requests.get(BASE_URL + path, headers=headers, timeout=10)
+    resp.raise_for_status()
+    return resp.json()
 
 
 _cache: Dict[str, dict] = {}
@@ -247,6 +261,7 @@ def arrivals(station_id: str):
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 GTFS_DIR = Path(os.getenv("GTFS_DIR", DATA_DIR / "gtfs"))
+INDEX_PATH = Path(os.getenv("INDEX_PATH", DATA_DIR / "index.json"))
 _index: Optional[Index] = None
 
 
@@ -254,7 +269,7 @@ def get_index() -> Index:
     global _index
     if _index is None:
         try:
-            _index = load_or_build_index(GTFS_DIR, DATA_DIR / "index.json")
+            _index = load_or_build_index(GTFS_DIR, INDEX_PATH)
         except FileNotFoundError as exc:
             raise HTTPException(
                 status_code=503,
@@ -281,6 +296,25 @@ def route(origin: str, destination: str):
         "destination": index._describe(d),
         "options": index.plan(o, d),
     }
+
+
+@app.get("/map")
+def station_map():
+    """Every station complex with coordinates and the lines serving it."""
+    return get_index().map_stations()
+
+
+# ------------------------------------------------ accessibility (outages)
+
+@app.get("/outages")
+def outages(station: Optional[str] = None, line: Optional[str] = None,
+            elevators_only: bool = False):
+    try:
+        raw = cached("outages", lambda: fetch_json(OUTAGES_FEED))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not load MTA outages: {exc}")
+    current = outages_lib.parse_outages(raw)
+    return outages_lib.filter_outages(current, station, line, elevators_only)
 
 
 # Serve the simple frontend from the same server (must come last).

@@ -1,0 +1,14 @@
+# Render Blueprint: New > Blueprint, pick this repo. Free plan sleeps when idle;
+# open the site once a few minutes before presenting.
+services:
+  - type: web
+    name: nyc-transit-hub
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3

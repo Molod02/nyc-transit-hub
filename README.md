@@ -1,6 +1,20 @@
 # NYC Transit Hub
 
-Web app showing live NYC subway service status from the MTA's real-time feeds.
+A web app for riding the NYC subway: live service status, route planning, an interactive station map, elevator/escalator outages, favorites, and four languages (English, Español, Français, 中文). Built on the MTA's real-time feeds.
+
+Team **The Shortest Path** (NYU LeetCode Bootcamp, Fall 2026).
+
+## Features
+
+| Tab | What it does |
+|---|---|
+| Status | Live status for every line, alert text, "only alerts" filter, refreshes every 30 s |
+| Plan a route | Search stations, see direct and transfer options |
+| Map | Zoom/pan map of every station; click for next trains and elevator status; routes are drawn on it |
+| Accessibility | Elevators and escalators currently out of service, filter by station, line, or elevators only |
+| Favorites | Star lines and stations. Alerts on your favorite lines show as a banner |
+
+Favorites are saved on the device. With Firebase turned on, users sign in with Google and favorites follow them across devices.
 
 ## Run it
 
@@ -9,58 +23,65 @@ cd backend
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-
-# Only if the MTA requires a key for your account:
-export MTA_API_KEY="your-key"    # Windows: set MTA_API_KEY=your-key
-
 uvicorn main:app --reload
 ```
 
-Open http://localhost:8000 for the status page.
+Open http://localhost:8000. Status and arrivals need internet only (no key). If MTA ever requires a key: `export MTA_API_KEY=...`.
+
+### Route and map data (one time)
+
+1. Download the MTA static subway GTFS zip and unzip it into `backend/data/gtfs/` (needs `stops.txt`, `trips.txt`, `stop_times.txt`, `transfers.txt`).
+2. `cd backend && python build_index.py` creates `backend/data/index.json`.
+3. Commit `backend/data/index.json` (small). The big `gtfs/` folder stays out of git.
+
+## API
 
 | Endpoint | Returns |
 |---|---|
-| `GET /status` | Status for each subway line: `[{"line": "A", "status": "Good Service", "message": null}, ...]` |
-| `GET /alerts` | Active service alerts and the lines they affect |
-| `GET /feeds` | Entity count per subway feed (quick check that live data is flowing) |
-| `GET /arrivals/{station_id}` | Next trains at a station, from live trip updates (e.g. `/arrivals/A27`) |
-| `GET /stations?q=times` | Station search by name, with the lines serving each |
-| `GET /route?origin=...&destination=...` | Which lines connect two stations and where to transfer (station ids or names) |
-| `GET /health` | `{"ok": true}` |
+| `GET /status` | Status per line |
+| `GET /alerts` | Active alerts and affected lines |
+| `GET /arrivals/{station_id}` | Next trains at a station |
+| `GET /stations?q=times` | Station search |
+| `GET /route?origin=&destination=` | Lines connecting two stations, up to 2 transfers |
+| `GET /map` | All station complexes with coordinates and lines |
+| `GET /outages?station=&line=&elevators_only=` | Elevator/escalator outages |
+| `GET /feeds`, `GET /health` | Diagnostics |
 
-## Route planning setup (one time)
+## Turn on login and cloud favorites (Firebase)
 
-`/stations` and `/route` need the MTA's static schedule data:
+1. https://console.firebase.google.com → Add project.
+2. Build → Authentication → Get started → Sign-in method → enable **Google**.
+3. Build → Firestore Database → Create database. Then Rules tab → paste `firestore.rules` → Publish.
+4. Project settings → Your apps → Web app (`</>`) → copy the config object.
+5. Paste it into `frontend/firebase-config.js` (replace `null`). These web keys are safe to commit.
+6. Authentication → Settings → Authorized domains → add your deployed domain (e.g. `nyc-transit-hub.onrender.com`).
 
-1. From the MTA developer data page, download the static subway GTFS zip.
-2. Unzip it into `backend/data/gtfs/` (it must contain `stops.txt`, `trips.txt`, `stop_times.txt`).
-3. Start the server and call `/stations?q=union`. The first call builds `backend/data/index.json`, which can take a minute. Later calls are instant.
+Data layout: `users/{uid}` (profile, language), `users/{uid}/favorites/{type_refId}`, `users/{uid}/alertPreferences/{line}`. See `docs/schema.md`.
 
-Route planning says which lines connect two stations and where to switch, up to 2 transfers. It does not yet use travel times or stop order. That is a Week 5+ improvement.
+## Deploy (Render, free)
 
-## Run the tests (no network needed)
+1. https://render.com → New → Blueprint → select this repo (it reads `render.yaml`).
+2. Open the URL once before any demo: the free plan sleeps when idle and takes ~1 min to wake.
+
+## Tests
 
 ```bash
 cd backend
-python -m unittest test_routing   # route planning, no packages needed
-pytest                            # API tests (needs requirements installed)
+pytest                                   # API + parsing tests
+python -m unittest test_extras test_routing   # no packages needed
 ```
 
-Database design: see `docs/schema.md`.
+## Limits and next steps
 
-## Things to verify first
-
-- Sign up at https://api.mta.info and check the current feed URLs and whether a key is required. The URLs and the alerts feed path in `backend/main.py` came from public documentation, not a live call, so confirm them first.
-- If the alerts feed path is different, set `ALERTS_FEED` instead of editing code.
-- `CACHE_TTL` (seconds, default 30) controls how often we hit the MTA.
+- Route planning finds connecting lines and transfers, not travel times or exact stop order.
+- Map is a plain station map (no street tiles) so it works offline and loads fast.
+- Next: travel-time estimates, push/email alerts for favorite lines, street basemap.
 
 ## Layout
 
 ```
-backend/    FastAPI app, parser, tests
-frontend/   Static status page, served by the backend at /
+backend/    FastAPI app, route index, outages parser, tests
+frontend/   Vanilla JS app (app.js, i18n.js, style.css), served at /
+docs/       Database schema
+render.yaml, firestore.rules
 ```
-
-## Owners and next steps
-
-Fill in who owns what. Planned next: Firebase login, favorites, alert preferences, interactive map, accessibility (elevator/escalator) data, multilingual support.

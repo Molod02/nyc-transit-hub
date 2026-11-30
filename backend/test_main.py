@@ -91,3 +91,39 @@ def test_status_endpoint_502_when_mta_down(monkeypatch):
     monkeypatch.setattr(main, "fetch_feed", boom)
     main._cache.clear()
     assert TestClient(main.app).get("/status").status_code == 502
+
+
+# ----------------------------------------------------- map and outages
+
+def test_map_endpoint_returns_station_markers(monkeypatch, tmp_path):
+    import test_extras
+    gtfs = tmp_path / "gtfs"
+    gtfs.mkdir()
+    test_extras.make_gtfs(gtfs)
+    monkeypatch.setattr(main, "GTFS_DIR", gtfs)
+    monkeypatch.setattr(main, "INDEX_PATH", tmp_path / "index.json")
+    monkeypatch.setattr(main, "_index", None)
+    data = TestClient(main.app).get("/map").json()
+    assert data and all({"id", "name", "lat", "lon", "lines"} <= set(s) for s in data)
+
+
+def test_outages_endpoint_filters_and_handles_failure(monkeypatch):
+    sample = [
+        {"station": "Times Sq-42 St", "borough": "MN", "trainno": "1/2/3", "equipment": "EL123",
+         "equipmenttype": "EL", "serving": "Street to mezzanine", "ADA": "Y",
+         "outagedate": "11/28/2026 08:00AM", "estimatedreturntoservice": "12/02/2026 05:00PM",
+         "reason": "Repair", "isupcomingoutage": "N"},
+    ]
+    main._cache.clear()
+    monkeypatch.setattr(main, "fetch_json", lambda path: sample)
+    client = TestClient(main.app)
+    assert len(client.get("/outages").json()) == 1
+    assert client.get("/outages?station=nowhere").json() == []
+
+    main._cache.clear()
+
+    def boom(path):
+        raise RuntimeError("down")
+    monkeypatch.setattr(main, "fetch_json", boom)
+    assert client.get("/outages").status_code == 502
+    main._cache.clear()

@@ -18,7 +18,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Dict, Iterable, List, Set, Tuple
 
-INDEX_VERSION = 2
+INDEX_VERSION = 3
 
 
 def _read_csv(path: Path):
@@ -35,8 +35,10 @@ def _normalize_line(route_id: str, known: Set[str]) -> str:
 
 class Index:
     def __init__(self, stations: Dict[str, str], line_stations: Dict[str, Set[str]],
-                 transfers: Iterable[Tuple[str, str]] = ()):
+                 transfers: Iterable[Tuple[str, str]] = (),
+                 coords: Dict[str, Tuple[float, float]] = None):
         self.stations = stations                  # station id -> name
+        self.coords: Dict[str, Tuple[float, float]] = dict(coords or {})  # id -> (lat, lon)
         self.line_stations = line_stations        # line -> set of station ids
         self.transfers = [tuple(t) for t in transfers]
 
@@ -81,13 +83,22 @@ class Index:
 
         station_of: Dict[str, str] = {}
         names: Dict[str, str] = {}
+        coords: Dict[str, Tuple[float, float]] = {}
         for row in _read_csv(gtfs_dir / "stops.txt"):
             parent = row.get("parent_station") or ""
             station = parent or row["stop_id"]
             station_of[row["stop_id"]] = station
             names.setdefault(station, row["stop_name"])
+            try:
+                point = (float(row["stop_lat"]), float(row["stop_lon"]))
+            except (KeyError, TypeError, ValueError):
+                point = None
+            if point:
+                coords.setdefault(station, point)
             if not parent:
                 names[station] = row["stop_name"]
+                if point:
+                    coords[station] = point
 
         route_by_trip = {
             row["trip_id"]: row["route_id"]
@@ -117,7 +128,8 @@ class Index:
                 b = station_of.get(row["to_stop_id"], row["to_stop_id"])
                 if a != b:
                     transfers.append((a, b))
-        return cls(stations, dict(line_stations), transfers)
+        coords = {sid: pt for sid, pt in coords.items() if sid in stations}
+        return cls(stations, dict(line_stations), transfers, coords)
 
     def save(self, path: Path) -> None:
         Path(path).write_text(json.dumps({
@@ -125,6 +137,7 @@ class Index:
             "stations": self.stations,
             "line_stations": {l: sorted(s) for l, s in self.line_stations.items()},
             "transfers": self.transfers,
+            "coords": {sid: list(pt) for sid, pt in self.coords.items()},
         }))
 
     @classmethod
@@ -134,15 +147,37 @@ class Index:
             raise ValueError("saved index is from an older version")
         return cls(data["stations"],
                    {l: set(s) for l, s in data["line_stations"].items()},
-                   data.get("transfers", []))
+                   data.get("transfers", []),
+                   {sid: tuple(pt) for sid, pt in data.get("coords", {}).items()})
 
     # ------------------------------------------------------------- lookups
     def _describe(self, station_id: str) -> dict:
-        return {
+        out = {
             "id": station_id,
             "name": self.stations.get(station_id, station_id),
             "lines": sorted(self.station_lines.get(station_id, [])),
         }
+        if station_id in self.coords:
+            out["lat"], out["lon"] = self.coords[station_id]
+        return out
+
+    def map_stations(self) -> List[dict]:
+        """One entry per station complex, for drawing the map. Lines are the
+        union of every line that stops anywhere in the complex."""
+        out = []
+        for cid, members in self.complex_members.items():
+            located = sorted(m for m in members if m in self.coords)
+            if not located:
+                continue
+            lines = sorted(self.complex_lines.get(cid, ()))
+            if not lines:
+                continue
+            rep = cid if cid in self.coords else located[0]
+            lat, lon = self.coords[rep]
+            out.append({"id": rep, "name": self.stations.get(rep, rep),
+                        "lat": lat, "lon": lon, "lines": lines})
+        out.sort(key=lambda s: (s["name"], s["id"]))
+        return out
 
     def search(self, query: str, limit: int = 10) -> List[dict]:
         q = query.strip().lower()
