@@ -282,8 +282,8 @@ function applyView() {
   drawRoute();
 }
 
-// ---- Basemap tiles (CARTO dark, OpenStreetMap data). Drawn in the same SVG space as the stations.
-const TILE_URL = (z, x, y) => `https://${"abcd"[(x + y) % 4]}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`;
+// ---- Basemap tiles (OpenStreetMap standard tiles, darkened with a CSS filter). Drawn in the same SVG space as the stations.
+const TILE_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
 const tileCache = new Map();
 let curTiles = { z: 0, need: new Set() };
 function tileLon(x, z) { return x / 2 ** z * 360 - 180; }
@@ -451,7 +451,7 @@ async function buildMap() {
     if (box && !$(".attrib", box)) {
       const a = document.createElement("div");
       a.className = "attrib";
-      a.textContent = "© OpenStreetMap contributors © CARTO";
+      a.textContent = "© OpenStreetMap contributors";
       box.appendChild(a);
     }
     const dots = svgEl("g", { id: "dots" });

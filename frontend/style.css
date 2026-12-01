@@ -117,6 +117,7 @@ button.secondary:hover { background: var(--bg); }
   background: var(--surface); color: var(--ink); font-size: 18px; font-weight: 600; box-shadow: var(--shadow);
 }
 .zoom button:hover { background: var(--bg); }
+#tiles { filter: invert(1) hue-rotate(180deg) brightness(.92) contrast(.9) saturate(.6); }
 .attrib { position: absolute; left: 8px; bottom: 6px; font-size: 11px; color: rgba(230,234,242,.7); background: rgba(28,30,34,.7); padding: 2px 6px; border-radius: 4px; pointer-events: none; }
 .map-message { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; color: #e6eaf2; }
 .panel { flex: 0 1 310px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); }
