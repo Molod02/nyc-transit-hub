@@ -278,7 +278,71 @@ function applyView() {
     c.setAttribute("r", c.dataset.id === state.map.selected ? 6 * u : 3.2 * u);
     c.setAttribute("stroke-width", 0.9 * u);
   }
+  updateTiles();
   drawRoute();
+}
+
+// ---- Basemap tiles (CARTO dark, OpenStreetMap data). Drawn in the same SVG space as the stations.
+const TILE_URL = (z, x, y) => `https://${"abcd"[(x + y) % 4]}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}.png`;
+const tileCache = new Map();
+let curTiles = { z: 0, need: new Set() };
+function tileLon(x, z) { return x / 2 ** z * 360 - 180; }
+function tileLat(y, z) { return Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) * 180 / Math.PI; }
+function lonToTileX(lon, z) { return Math.floor((lon + 180) / 360 * 2 ** z); }
+function latToTileY(lat, z) {
+  const r = lat * Math.PI / 180;
+  return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z);
+}
+
+function updateTiles() {
+  try {
+    const g = $("#tiles", MAP.svg), b = MAP.bounds, v = MAP.view;
+    const r = MAP.svg.getBoundingClientRect();
+    if (!g || !b || !v || r.width < 20) return;
+    const h = v.w * (r.height / r.width);
+    const kx = b.k * 1000;
+    const lonA = b.minLon + (v.cx - v.w / 2) / kx, lonB = b.minLon + (v.cx + v.w / 2) / kx;
+    const latTop = b.maxLat - (v.cy - h / 2) / 1000, latBot = b.maxLat - (v.cy + h / 2) / 1000;
+    const degPerPx = (lonB - lonA) / r.width;
+    let z = Math.min(16, Math.max(9, Math.ceil(Math.log2(360 / (256 * degPerPx)))));
+    let x0, x1, y0, y1;
+    for (;;) {
+      x0 = lonToTileX(lonA, z); x1 = lonToTileX(lonB, z);
+      y0 = latToTileY(Math.min(latTop, 85), z); y1 = latToTileY(Math.max(latBot, -85), z);
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 48 || z <= 9) break;
+      z -= 1;
+    }
+    const need = new Set();
+    curTiles = { z, need };
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        const key = `${z}/${x}/${y}`;
+        need.add(key);
+        if (tileCache.has(key)) continue;
+        const px = (tileLon(x, z) - b.minLon) * kx, py = (b.maxLat - tileLat(y, z)) * 1000;
+        const px2 = (tileLon(x + 1, z) - b.minLon) * kx, py2 = (b.maxLat - tileLat(y + 1, z)) * 1000;
+        const img = svgEl("image", {
+          x: px, y: py, width: px2 - px + 0.02, height: py2 - py + 0.02,
+          preserveAspectRatio: "none", href: TILE_URL(z, x, y)
+        });
+        img.dataset.key = key; img.dataset.z = z;
+        const done = () => { img.dataset.done = "1"; pruneTiles(curTiles.z, curTiles.need); };
+        img.addEventListener("load", done);
+        img.addEventListener("error", () => { img.remove(); tileCache.delete(key); });
+        tileCache.set(key, img);
+        g.appendChild(img);
+      }
+    }
+    pruneTiles(z, need);
+  } catch (e) { /* the basemap is decoration; never break the map */ }
+}
+
+function pruneTiles(z, need) {
+  const ready = [...need].every(k => !tileCache.has(k) || tileCache.get(k).dataset.done);
+  for (const [key, img] of [...tileCache]) {
+    const sameZ = Number(img.dataset.z) === z;
+    if ((sameZ && !need.has(key)) || (!sameZ && ready)) { img.remove(); tileCache.delete(key); }
+  }
 }
 
 function fitTo(points, pad = 1.5) {
@@ -381,6 +445,15 @@ async function buildMap() {
     MAP.byId = Object.fromEntries(MAP.stations.map(s => [s.id, s]));
     MAP.fullW = (MAP.bounds.maxLon - MAP.bounds.minLon) * MAP.bounds.k * 1000;
     MAP.svg.innerHTML = "";
+    tileCache.clear();
+    MAP.svg.appendChild(svgEl("g", { id: "tiles" }));
+    const box = $("#map-box");
+    if (box && !$(".attrib", box)) {
+      const a = document.createElement("div");
+      a.className = "attrib";
+      a.textContent = "© OpenStreetMap contributors © CARTO";
+      box.appendChild(a);
+    }
     const dots = svgEl("g", { id: "dots" });
     for (const s of MAP.stations) {
       const c = svgEl("circle", {

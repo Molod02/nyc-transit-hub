@@ -108,7 +108,7 @@ button.secondary:hover { background: var(--bg); }
 
 /* Map */
 .map-wrap { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }
-#map-box { position: relative; flex: 1 1 560px; min-height: 480px; background: #0f1623; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); }
+#map-box { position: relative; flex: 1 1 560px; min-height: 480px; background: #1c1e22; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(16,24,40,.12); }
 #map { width: 100%; height: 100%; min-height: 480px; display: block; touch-action: none; cursor: grab; }
 #map.dragging { cursor: grabbing; }
 .zoom { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 6px; }
@@ -117,6 +117,7 @@ button.secondary:hover { background: var(--bg); }
   background: var(--surface); color: var(--ink); font-size: 18px; font-weight: 600; box-shadow: var(--shadow);
 }
 .zoom button:hover { background: var(--bg); }
+.attrib { position: absolute; left: 8px; bottom: 6px; font-size: 11px; color: rgba(230,234,242,.7); background: rgba(28,30,34,.7); padding: 2px 6px; border-radius: 4px; pointer-events: none; }
 .map-message { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; color: #e6eaf2; }
 .panel { flex: 0 1 310px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); }
 .panel h3 { margin: 0 0 8px; font-size: 17px; }
